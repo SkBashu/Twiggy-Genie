@@ -1,0 +1,266 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum DietaryPreference {
+  veg
+  jain
+  eggetarian
+  nonveg
+}
+
+enum SpiceLevel {
+  mild
+  medium
+  hot
+}
+
+enum OrderStatus {
+  PLACED
+  ACCEPTED
+  PREPARING
+  OUT_FOR_DELIVERY
+  DELIVERED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String?
+  isEvalUser   Boolean  @default(false)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  profile       Profile?
+  cart          Cart?
+  orders        Order[]
+  orderPreviews OrderPreview[]
+
+  @@index([isEvalUser])
+}
+
+model Profile {
+  id                String            @id @default(uuid())
+  userId            String            @unique
+  name              String
+  address           String            @default("")
+  city              String
+  dietaryPreference DietaryPreference
+  allergens         String[]          @default([])
+  defaultBudget     Decimal           @db.Decimal(10, 2)
+  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([city])
+  @@index([dietaryPreference])
+}
+
+model Restaurant {
+  id                 String   @id @default(uuid())
+  name               String
+  description        String?
+  city               String
+  address            String?
+  latitude           Decimal  @db.Decimal(9, 6)
+  longitude          Decimal  @db.Decimal(9, 6)
+  cuisine            String[] @default([])
+  image              String?
+  rating             Decimal? @db.Decimal(2, 1)
+  priceRange         String?
+  isOpen             Boolean  @default(true)
+  preparationMinutes Int
+  deliveryFee        Decimal  @default(0) @db.Decimal(10, 2)
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @db.Timestamptz(3)
+
+  dishes        Dish[]
+  carts         Cart[]
+  cartItems     CartItem[]
+  orders        Order[]
+  orderItems    OrderItem[]
+  orderPreviews OrderPreview[]
+
+  @@index([city, isOpen])
+  @@index([rating])
+  @@index([name])
+}
+
+model Dish {
+  id                 String            @id @default(uuid())
+  restaurantId       String
+  name               String
+  description        String?
+  category           String
+  cuisine            String
+  price              Decimal           @db.Decimal(10, 2)
+  image              String?
+  dietaryPreference  DietaryPreference
+  isVegetarian       Boolean           @default(false)
+  isJainSuitable     Boolean           @default(false)
+  spiceLevel         SpiceLevel?
+  preparationMinutes Int
+  // Prisma PostgreSQL scalar lists cannot be nullable.
+  // allergensKnown = false means unknown allergen data (must be treated as unsafe).
+  // allergensKnown = true with allergens = [] means a verified empty allergen list.
+  allergensKnown     Boolean           @default(false)
+  allergens          String[]          @default([])
+  isAvailable        Boolean           @default(true)
+  createdAt          DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime          @updatedAt @db.Timestamptz(3)
+
+  restaurant Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@unique([id, restaurantId])
+  @@index([restaurantId, category])
+  @@index([restaurantId, isAvailable])
+  @@index([dietaryPreference])
+  @@index([isJainSuitable])
+  @@index([price])
+}
+
+model Cart {
+  id           String   @id @default(uuid())
+  userId       String   @unique
+  restaurantId String?
+  currency     String   @default("INR")
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurant Restaurant?    @relation(fields: [restaurantId], references: [id], onDelete: SetNull)
+  items      CartItem[]
+  previews   OrderPreview[]
+
+  @@index([restaurantId])
+}
+
+model CartItem {
+  id           String   @id @default(uuid())
+  cartId       String
+  restaurantId String
+  dishId       String
+  quantity     Int
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  cart       Cart       @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  dish       Dish       @relation(fields: [dishId, restaurantId], references: [id, restaurantId], onDelete: Cascade)
+
+  @@unique([cartId, dishId])
+  @@index([cartId])
+  @@index([dishId])
+  @@index([restaurantId])
+}
+
+model OrderPreview {
+  id                         String    @id @default(uuid())
+  confirmationId             String    @unique
+  userId                     String
+  cartId                     String
+  restaurantId               String
+  cartFingerprint            String
+  summary                    String
+  currency                   String    @default("INR")
+  subtotal                   Decimal   @db.Decimal(10, 2)
+  deliveryFee                Decimal   @default(0) @db.Decimal(10, 2)
+  taxes                      Decimal   @default(0) @db.Decimal(10, 2)
+  otherFees                  Decimal   @default(0) @db.Decimal(10, 2)
+  total                      Decimal   @db.Decimal(10, 2)
+  deliveryAddress            String
+  estimatedPrepMinutes       Int?
+  estimatedTravelMinutes     Int?
+  estimatedTotalMinutes      Int?
+  requiresAdditionalApproval Boolean   @default(false)
+  approvedAt                 DateTime? @db.Timestamptz(3)
+  additionalApprovedAt       DateTime? @db.Timestamptz(3)
+  expiresAt                  DateTime  @db.Timestamptz(3)
+  consumedAt                 DateTime? @db.Timestamptz(3)
+  createdAt                  DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime  @updatedAt @db.Timestamptz(3)
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cart       Cart       @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  order      Order?
+
+  @@index([userId, createdAt])
+  @@index([cartId])
+  @@index([restaurantId])
+  @@index([expiresAt])
+  @@index([consumedAt])
+}
+
+model Order {
+  id                         String      @id @default(uuid())
+  orderNumber                String      @unique
+  userId                     String
+  restaurantId               String
+  orderPreviewId             String?     @unique
+  restaurantName             String
+  status                     OrderStatus @default(PLACED)
+  currency                   String      @default("INR")
+  subtotal                   Decimal     @db.Decimal(10, 2)
+  deliveryFee                Decimal     @default(0) @db.Decimal(10, 2)
+  taxes                      Decimal     @default(0) @db.Decimal(10, 2)
+  otherFees                  Decimal     @default(0) @db.Decimal(10, 2)
+  total                      Decimal     @db.Decimal(10, 2)
+  requiresAdditionalApproval Boolean     @default(false)
+  additionalApprovedAt       DateTime?   @db.Timestamptz(3)
+  deliveryAddress            String
+  estimatedPrepMinutes       Int?
+  estimatedTravelMinutes     Int?
+  estimatedTotalMinutes      Int?
+  cancellationAllowed        Boolean     @default(true)
+  cancelledAt                DateTime?   @db.Timestamptz(3)
+  cancellationReason         String?
+  acceptedAt                 DateTime?   @db.Timestamptz(3)
+  preparingAt                DateTime?   @db.Timestamptz(3)
+  outForDeliveryAt           DateTime?   @db.Timestamptz(3)
+  deliveredAt                DateTime?   @db.Timestamptz(3)
+  createdAt                  DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime    @updatedAt @db.Timestamptz(3)
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  restaurant   Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  orderPreview OrderPreview? @relation(fields: [orderPreviewId], references: [id], onDelete: SetNull)
+  items        OrderItem[]
+
+  @@index([userId, createdAt])
+  @@index([userId, status])
+  @@index([restaurantId, status])
+  @@index([status])
+}
+
+model OrderItem {
+  id                String            @id @default(uuid())
+  orderId           String
+  restaurantId      String
+  dishId            String
+  dishName          String
+  unitPrice         Decimal           @db.Decimal(10, 2)
+  lineTotal         Decimal           @db.Decimal(10, 2)
+  quantity          Int
+  dietaryPreference DietaryPreference
+  allergensKnown    Boolean
+  allergens         String[]          @default([])
+  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
+
+  order      Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  dish       Dish       @relation(fields: [dishId, restaurantId], references: [id, restaurantId], onDelete: Restrict)
+
+  @@unique([orderId, dishId])
+  @@index([orderId])
+  @@index([dishId])
+  @@index([restaurantId])
+}
